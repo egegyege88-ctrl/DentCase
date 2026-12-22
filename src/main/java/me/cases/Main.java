@@ -642,7 +642,7 @@ public class Main extends JavaPlugin implements Listener {
                 }
                 sound("block.note_block.chime", 0.7f + (f - 10) * 0.08f);
             } else if (f == 26) reveal();
-            } else finish();
+            else finish();
         }
 
         @Override public void run() {
