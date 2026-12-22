@@ -1,0 +1,12 @@
+name: DentCase
+version: '1.0'
+main: me.cases.Main
+api-version: '1.16'
+softdepend: [LuckPerms]
+commands:
+  case:
+    description: Кейсы
+    aliases: [dentcase]
+permissions:
+  cases.admin:
+    default: op
