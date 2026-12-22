@@ -1,0 +1,11 @@
+animation:
+  steps: 35          # сколько прокруток
+  max-delay: 8       # тики между прокрутками в конце (20 тиков = 1 сек)
+  tick-sound: block.note_block.hat
+  win-sound: entity.player.levelup
+  # пробуется по очереди: имена частиц различаются между версиями
+  particles: [TOTEM_OF_UNDYING, TOTEM]
+luckperms:
+  temporary: 'lp user %player% parent addtemp %group% %time%'
+  forever: 'lp user %player% parent add %group%'
+broadcast: '&6%player% &fвыиграл &e%reward% &fиз кейса &b%case%'
