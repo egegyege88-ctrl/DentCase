@@ -44,6 +44,8 @@ public class Main extends JavaPlugin implements Listener {
         data = load("data.yml");
         getServer().getPluginManager().registerEvents(this, this);
         getServer().getScheduler().runTaskTimer(this, this::refreshHolos, 20, 40);
+        getServer().getScheduler().runTaskTimer(this, this::snow, 20, 6);
+        getServer().getScheduler().runTaskTimer(this, this::animateMenus, 20, 10);
     }
 
     @Override public void onDisable() {
@@ -117,6 +119,45 @@ public class Main extends JavaPlugin implements Listener {
         return list.get(0);
     }
 
+    // имена частиц различаются между 1.16.5 и 1.21
+    private void particle(Location l, int count, double spread, String... names) {
+        for (String n : names) {
+            try { l.getWorld().spawnParticle(Particle.valueOf(n), l, count, spread, spread, spread, 0.02); return; }
+            catch (IllegalArgumentException ignored) { }
+        }
+    }
+
+    private void snow() {
+        for (String id : cases.getKeys(false)) {
+            String pos = cases.getString(id + ".block");
+            if (pos == null || cases.getBoolean(id + ".nosnow")) continue;
+            String[] c = pos.split(",");
+            World w = Bukkit.getWorld(c[0]);
+            int x = Integer.parseInt(c[1]), y = Integer.parseInt(c[2]), z = Integer.parseInt(c[3]);
+            if (w == null || !w.isChunkLoaded(x >> 4, z >> 4)) continue;
+            particle(new Location(w, x + 0.5, y + 2.8, z + 0.5), 4, 0.9, "SNOWBALL", "ITEM_SNOWBALL");
+            particle(new Location(w, x + 0.5, y + 1, z + 0.5), 2, 0.5, "END_ROD");
+        }
+    }
+
+    private final Set<Menu> shimmer = new HashSet<>();
+    private int tick;
+
+    private void border(Inventory inv) {
+        for (int i = 0; i < 54; i++) {
+            if (!(i < 9 || i >= 45 || i % 9 == 0 || i % 9 == 8) || i == 4 || i == 47 || i == 49 || i == 51) continue;
+            Material[] m = {Material.RED_STAINED_GLASS_PANE, Material.WHITE_STAINED_GLASS_PANE,
+                    Material.GREEN_STAINED_GLASS_PANE};
+            inv.setItem(i, named(m[(i + tick) % 3], "&f❄"));
+        }
+    }
+
+    private void animateMenus() {
+        tick++;
+        shimmer.removeIf(m -> m.inv.getViewers().isEmpty());
+        for (Menu m : shimmer) border(m.inv);
+    }
+
     private void removeHolo(String id) {
         List<ArmorStand> old = holos.remove(id);
         if (old != null) for (ArmorStand a : old) a.remove();
@@ -138,8 +179,19 @@ public class Main extends JavaPlugin implements Listener {
                     : Arrays.asList(cases.getBoolean(id + ".donate") ? "&6&lДОНАТ КЕЙС" : "&b&lКейс " + id,
                     "&7Нажми ПКМ, чтобы открыть");
             List<ArmorStand> stands = new ArrayList<>();
+            ItemStack texture = cases.getItemStack(id + ".texture");
+            double lift = texture == null ? 0 : 0.6;
+            if (texture != null) {
+                ArmorStand t = w.spawn(new Location(w, x + 0.5, y - 0.35, z + 0.5), ArmorStand.class);
+                t.setVisible(false);
+                t.setMarker(true);
+                t.setGravity(false);
+                t.setPersistent(false);
+                t.getEquipment().setHelmet(texture);
+                stands.add(t);
+            }
             for (int i = 0; i < lines.size(); i++) {
-                Location l = new Location(w, x + 0.5, y + 1.15 + (lines.size() - 1 - i) * 0.28, z + 0.5);
+                Location l = new Location(w, x + 0.5, y + 1.15 + lift + (lines.size() - 1 - i) * 0.28, z + 0.5);
                 ArmorStand a = w.spawn(l, ArmorStand.class);
                 a.setVisible(false);
                 a.setMarker(true);
@@ -206,7 +258,7 @@ public class Main extends JavaPlugin implements Listener {
             removeHolo(id);
             cases.set(id, null);
             save(cases, "cases.yml");
-        } else if (sub.equals("anim") && a.length > 2 && a[2].matches("xmas|roulette|blink|circle|rainbow|random|instant")) {
+        } else if (sub.equals("anim") && a.length > 2 && a[2].matches("xmas|snowman|gifts|roulette|blink|circle|rainbow|random|instant")) {
             cases.set(id + ".animation", a[2]);
             save(cases, "cases.yml");
         } else if (sub.equals("set") && s instanceof Player) {
@@ -217,6 +269,17 @@ public class Main extends JavaPlugin implements Listener {
             removeHolo(id);
         } else if (sub.equals("shop") && a.length > 2) {
             cases.set(id + ".shop", String.join(" ", Arrays.copyOfRange(a, 2, a.length)));
+            save(cases, "cases.yml");
+        } else if (sub.equals("texture") && s instanceof Player) {
+            ItemStack hand = ((Player) s).getInventory().getItemInMainHand();
+            cases.set(id + ".texture", hand.getType() == Material.AIR ? null : hand.clone());
+            save(cases, "cases.yml");
+            removeHolo(id);
+        } else if (sub.equals("snow") && a.length > 2) {
+            cases.set(id + ".nosnow", a[2].equalsIgnoreCase("off"));
+            save(cases, "cases.yml");
+        } else if (sub.equals("title") && a.length > 2) {
+            cases.set(id + ".title", String.join(" ", Arrays.copyOfRange(a, 2, a.length)));
             save(cases, "cases.yml");
         } else if (sub.equals("donate")) {
             fillDonate(id);
@@ -251,8 +314,8 @@ public class Main extends JavaPlugin implements Listener {
     private void help(CommandSender s) {
         s.sendMessage("/case keys");
         if (!s.hasPermission("cases.admin")) return;
-        for (String l : new String[]{"create|delete|set|edit <кейс>", "anim <кейс> xmas|roulette|blink|circle|rainbow|random|instant",
-                "create <кейс> donate", "donate <кейс>", "shop <кейс> <где купить>", "holo <кейс> <строка1|строка2|off>",
+        for (String l : new String[]{"create|delete|set|edit <кейс>", "anim <кейс> xmas|snowman|gifts|roulette|blink|circle|rainbow|random|instant",
+                "create <кейс> donate", "donate <кейс>", "texture <кейс> (предмет в руке)", "snow <кейс> on|off", "title <кейс> <заголовок>", "shop <кейс> <где купить>", "holo <кейс> <строка1|строка2|off>",
                 "addgroup <кейс> <группа> <30d|forever> <шанс>", "addcmd <кейс> <шанс> <команда с %player%>",
                 "givekey <игрок> <кейс> <кол-во>"})
             s.sendMessage("/case " + l);
@@ -348,24 +411,32 @@ public class Main extends JavaPlugin implements Listener {
     private void openMain(Player p, String id, Location loc) {
         Menu menu = new Menu(id, false);
         menu.loc = loc;
-        menu.inv = Bukkit.createInventory(menu, 54, "Кейс: " + id);
+        menu.inv = Bukkit.createInventory(menu, 54,
+                color(cases.getString(id + ".title", "&4❄ &lКейс " + id + " &4❄")));
         List<Reward> list = rewards(id);
+        list.sort((x, y) -> y.chance - x.chance);
         double total = 0;
         for (Reward r : list) total += r.chance;
-        for (int i = 0; i < 54; i++) {
-            boolean border = i < 9 || i >= 45 || i % 9 == 0 || i % 9 == 8;
-            if (border) menu.inv.setItem(i, named(i % 2 == 0 ? Material.RED_STAINED_GLASS_PANE
-                    : Material.GREEN_STAINED_GLASS_PANE, " "));
-        }
-        menu.inv.setItem(4, named(Material.NETHER_STAR, "&6&l✦ Призы кейса ✦"));
+        border(menu.inv);
+        ItemStack top = cases.getItemStack(id + ".texture");
+        top = top == null ? new ItemStack(Material.NETHER_STAR) : top.clone();
+        ItemMeta tm = top.getItemMeta();
+        tm.setDisplayName(color("&6&l✦ Призы кейса ✦"));
+        tm.setLore(Arrays.asList(color("&7Всего призов: &f" + list.size()),
+                color("&7Нажми на сундук, чтобы открыть")));
+        top.setItemMeta(tm);
+        menu.inv.setItem(4, top);
         for (int i = 0; i < list.size() && i < 28; i++) {
             ItemStack icon = list.get(i).icon.clone();
             ItemMeta m = icon.getItemMeta();
-            m.setLore(Collections.singletonList(color("&7Шанс: &e"
-                    + String.format("%.1f", list.get(i).chance * 100 / total) + "%")));
+            double chance = list.get(i).chance * 100 / total;
+            String rarity = chance >= 30 ? "&7Обычный" : chance >= 10 ? "&aРедкий"
+                    : chance >= 3 ? "&5&lЭпический" : "&6&lЛегендарный";
+            m.setLore(Arrays.asList(color(rarity), color("&7Шанс: &e" + String.format("%.1f", chance) + "%")));
             icon.setItemMeta(m);
             menu.inv.setItem(10 + i / 7 * 9 + i % 7, icon);
         }
+        shimmer.add(menu);
 
         ItemStack keys = named(Material.TRIPWIRE_HOOK, "&eВаши ключи");
         ItemMeta m = keys.getItemMeta();
@@ -419,7 +490,7 @@ public class Main extends JavaPlugin implements Listener {
 
         void start() {
             if (type.equals("instant")) { finish(); return; }
-            if (type.equals("xmas")) {
+            if (type.matches("xmas|snowman|gifts")) {
                 p.closeInventory();
                 removeHolo(id);
                 runTaskTimer(Main.this, 1, 1);
@@ -468,14 +539,6 @@ public class Main extends JavaPlugin implements Listener {
             p.getWorld().playSound(loc, key, 1f, pitch);
         }
 
-        // имена частиц различаются между 1.16.5 и 1.21
-        private void particle(Location l, int count, double spread, String... names) {
-            for (String n : names) {
-                try { l.getWorld().spawnParticle(Particle.valueOf(n), l, count, spread, spread, spread, 0.02); return; }
-                catch (IllegalArgumentException ignored) { }
-            }
-        }
-
         private Location base() { return loc.clone().add(0, -1.2, 0); }
 
         // блок или предмет на голове невидимой маленькой стойки
@@ -500,6 +563,52 @@ public class Main extends JavaPlugin implements Listener {
             tree.add(show(leaves, -r, y, 0));
             tree.add(show(leaves, 0, y, r));
             tree.add(show(leaves, 0, y, -r));
+        }
+
+        private void reveal() {
+            for (ArmorStand a : tree) a.remove();
+            particle(base().add(0, 2, 0), 120, 0.5, "FIREWORKS_SPARK", "FIREWORK");
+            ArmorStand prize = show(win.icon.clone(), 0, 1.8, 0);
+            prize.setCustomName(color(win.icon.hasItemMeta() && win.icon.getItemMeta().hasDisplayName()
+                    ? win.icon.getItemMeta().getDisplayName() : "&e" + win.icon.getType().name()));
+            prize.setCustomNameVisible(true);
+            sound("entity.firework_rocket.large_blast", 1f);
+            sound("ui.toast.challenge_complete", 1f);
+            wait = 70;
+        }
+
+        private void snowman() {
+            int f = step++;
+            wait = 4;
+            particle(base().add(0, 3.5, 0), 40, 1.3, "SNOWBALL", "ITEM_SNOWBALL");
+            if (f >= 4 && f <= 12 && f % 4 == 0) {
+                Material m = f == 12 ? Material.CARVED_PUMPKIN : Material.SNOW_BLOCK;
+                tree.add(show(new ItemStack(m), 0, 1.3 + (f / 4 - 1) * 0.44, 0));
+                sound("block.snow.place", 0.6f + f * 0.05f);
+            } else if (f > 12 && f < 24) {
+                double angle = f * 0.9;
+                particle(base().add(Math.cos(angle), 1.8, Math.sin(angle)), 6, 0.05, "END_ROD");
+                sound("block.note_block.bell", 0.6f + (f - 12) * 0.1f);
+            } else if (f == 24) reveal();
+            else if (f > 24) finish();
+        }
+
+        private void gifts() {
+            int f = step++;
+            wait = 1;
+            Material[] m = {Material.RED_WOOL, Material.LIME_WOOL, Material.CHEST,
+                    Material.BLUE_WOOL, Material.YELLOW_WOOL, Material.ENDER_CHEST};
+            if (f == 0) for (Material gift : m) tree.add(show(new ItemStack(gift), 0, 1.3, 0));
+            if (f < 50) { // хоровод подарков, в конце сходятся в центр
+                double r = f < 35 ? Math.min(1.3, f * 0.1) : 1.3 * (50 - f) / 15.0;
+                for (int i = 0; i < tree.size(); i++) {
+                    double angle = f * 0.2 + i * Math.PI / 3;
+                    tree.get(i).teleport(base().add(Math.cos(angle) * r, 1.0 + f * 0.015, Math.sin(angle) * r));
+                }
+                particle(base().add(0, 3, 0), 5, 1.0, "SNOWBALL", "ITEM_SNOWBALL");
+                if (f % 5 == 0) sound("block.note_block.chime", 0.5f + f * 0.03f);
+            } else if (f == 50) reveal();
+            else finish();
         }
 
         private void xmas() {
@@ -532,22 +641,15 @@ public class Main extends JavaPlugin implements Listener {
                             i == 0 ? "FLAME" : i == 1 ? "END_ROD" : "VILLAGER_HAPPY", "HAPPY_VILLAGER");
                 }
                 sound("block.note_block.chime", 0.7f + (f - 10) * 0.08f);
-            } else if (f == 26) { // ёлка исчезает, появляется приз
-                for (ArmorStand a : tree) a.remove();
-                particle(base().add(0, 2, 0), 120, 0.5, "FIREWORKS_SPARK", "FIREWORK");
-                ArmorStand prize = show(win.icon.clone(), 0, 1.8, 0);
-                prize.setCustomName(color(win.icon.hasItemMeta() && win.icon.getItemMeta().hasDisplayName()
-                        ? win.icon.getItemMeta().getDisplayName() : "&e" + win.icon.getType().name()));
-                prize.setCustomNameVisible(true);
-                sound("entity.firework_rocket.large_blast", 1f);
-                sound("ui.toast.challenge_complete", 1f);
-                wait = 70;
+            } else if (f == 26) reveal();
             } else finish();
         }
 
         @Override public void run() {
             if (wait-- > 0) return;
             if (type.equals("xmas")) { xmas(); return; }
+            if (type.equals("snowman")) { snowman(); return; }
+            if (type.equals("gifts")) { gifts(); return; }
             if (step >= steps + 10) { finish(); return; }
             if (step < steps) {
                 animate(step == steps - 1);
